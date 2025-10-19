@@ -1,0 +1,245 @@
+<!--
+🎮 HOW TO PUBLISH THIS GAME ON GITHUB PAGES (EASY STEPS)
+1️⃣ Go to https://github.com and log in or sign up (free).
+2️⃣ Click the + in the top-right → New repository.
+3️⃣ Name it something like ping-pong-game → Create repository.
+4️⃣ On your computer, save this file as index.html.
+5️⃣ On the repo page, click Add file → Upload files → drag in index.html → Commit changes.
+6️⃣ Go to Settings → Pages.
+7️⃣ Under Build and deployment, choose "Deploy from a branch".
+8️⃣ Under Branch, select main and folder / (root) → Save.
+9️⃣ Wait ~30 seconds, then refresh.
+🔗 Your site will be live at https://<your-username>.github.io/ping-pong-game/
+10️⃣ Open the link and play!
+-->
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>HTML Ping Pong</title>
+  <style>
+    :root { --bg:#0b1020; --fg:#e7eefc; --accent:#7aa2ff; --muted:#8aa0c9; }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; color: var(--fg); background: radial-gradient(1200px 700px at 50% -200px, #1a2547 0%, var(--bg) 60%); }
+    .wrap { display:flex; align-items:center; justify-content:center; height:100%; padding:16px; }
+    .panel { width: min(920px, 100%); }
+    header { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:10px; }
+    h1 { font-size: clamp(18px, 3vw, 28px); margin: 0; letter-spacing: 0.5px; }
+    .controls { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+    button { background: #1e2a52; color: var(--fg); border: 1px solid #2c3b73; padding: 8px 12px; border-radius: 12px; cursor: pointer; }
+    button:active { transform: translateY(1px); }
+    .hint { color: var(--muted); font-size: 12px; }
+    canvas { width: 100%; height: auto; background: linear-gradient(180deg, #0f1733 0%, #0a0f22 100%); border: 1px solid #263163; border-radius: 16px; display:block; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="panel">
+      <header>
+        <h1>HTML Ping Pong</h1>
+        <div class="controls">
+          <button id="startBtn">Start / Pause (Space)</button>
+          <button id="resetBtn" title="Reset scores">Reset</button>
+          <span class="hint">Left: W/S • Right: ↑/↓ • Drag / swipe also works</span>
+        </div>
+      </header>
+      <canvas id="game" width="900" height="540" aria-label="Ping Pong"></canvas>
+    </div>
+  </div>
+
+  <script>
+  (() => {
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+
+    // Game state
+    const state = {
+      running: false,
+      width: canvas.width,
+      height: canvas.height,
+      net: { w: 4, seg: 18 },
+      scores: [0, 0],
+      maxScore: Infinity, // play forever; set to 11 for game point
+      // Paddles
+      p: [
+        { x: 30,  y: 0, w: 12, h: 90, spd: 7, dy: 0 }, // left
+        { x: 858, y: 0, w: 12, h: 90, spd: 7, dy: 0 }, // right
+      ],
+      // Ball
+      b: { x: 450, y: 270, r: 8, vx: 6, vy: 0, base: 6, max: 13 }
+    };
+
+    // Helpers
+    const randSign = () => (Math.random() < 0.5 ? -1 : 1);
+    const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+    function resetBall(servingToRight = Math.random() > 0.5) {
+      state.b.x = state.width/2;
+      state.b.y = state.height/2;
+      state.b.vx = (servingToRight ? 1 : -1) * state.b.base;
+      state.b.vy = (Math.random()*2 - 1) * (state.b.base * 0.6);
+    }
+
+    function resetPoint(lastScorer = 0) {
+      const serveToRight = lastScorer === 0; // winner serves toward opponent
+      resetBall(serveToRight);
+      state.p.forEach(p => p.dy = 0);
+    }
+
+    function resetGame() {
+      state.scores = [0,0];
+      resetBall();
+    }
+
+    resetGame();
+
+    // Input
+    const keys = new Set();
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Space') { toggleRun(); e.preventDefault(); return; }
+      keys.add(e.code);
+    });
+    window.addEventListener('keyup', (e) => keys.delete(e.code));
+
+    // Touch / mouse drag
+    let dragging = false;
+    function handlePointer(e) {
+      const rect = canvas.getBoundingClientRect();
+      const y = (e.touches ? e.touches[0].clientY : e.clientY) - rect.top;
+      // decide side by x
+      const x = (e.touches ? e.touches[0].clientX : e.clientX) - rect.left;
+      const leftSide = x < rect.width/2;
+      const idx = leftSide ? 0 : 1;
+      const scale = canvas.height / rect.height;
+      state.p[idx].y = clamp(y * scale - state.p[idx].h/2, 0, state.height - state.p[idx].h);
+    }
+    canvas.addEventListener('mousedown', e => { dragging = true; handlePointer(e); });
+    canvas.addEventListener('mousemove', e => { if (dragging) handlePointer(e); });
+    window.addEventListener('mouseup', () => dragging = false);
+    canvas.addEventListener('touchstart', e => { dragging = true; handlePointer(e); }, {passive:true});
+    canvas.addEventListener('touchmove', e => { if (dragging) handlePointer(e); }, {passive:true});
+    window.addEventListener('touchend', () => dragging = false);
+
+    // UI buttons
+    document.getElementById('startBtn').onclick = () => toggleRun();
+    document.getElementById('resetBtn').onclick = () => { resetGame(); draw(); };
+
+    function toggleRun() { state.running = !state.running; }
+
+    // Update
+    function update() {
+      // Paddle input (keyboard)
+      // Left: W/S
+      state.p[0].dy = (keys.has('KeyW') ? -1 : 0) + (keys.has('KeyS') ? 1 : 0);
+      // Right: ArrowUp/ArrowDown
+      state.p[1].dy = (keys.has('ArrowUp') ? -1 : 0) + (keys.has('ArrowDown') ? 1 : 0);
+
+      for (const pad of state.p) {
+        pad.y = clamp(pad.y + pad.dy * pad.spd, 0, state.height - pad.h);
+      }
+
+      // Ball movement
+      const b = state.b;
+      b.x += b.vx;
+      b.y += b.vy;
+
+      // Top/bottom walls
+      if (b.y - b.r < 0) { b.y = b.r; b.vy *= -1; }
+      if (b.y + b.r > state.height) { b.y = state.height - b.r; b.vy *= -1; }
+
+      // Paddle collisions
+      const left = state.p[0], right = state.p[1];
+      // Helper to test AABB vs circle simple approx
+      function collide(pad) {
+        const inX = b.x - b.r < pad.x + pad.w && b.x + b.r > pad.x;
+        const inY = b.y + b.r > pad.y && b.y - b.r < pad.y + pad.h;
+        return inX && inY;
+      }
+      if (b.vx < 0 && collide(left)) {
+        b.x = left.x + left.w + b.r; // nudge outside
+        const rel = (b.y - (left.y + left.h/2)) / (left.h/2); // -1..1
+        const angle = rel * (Math.PI/3); // up to 60° deflection
+        const speed = clamp(Math.hypot(b.vx, b.vy) * 1.05, b.base, b.max);
+        b.vx = Math.cos(angle) * speed;
+        b.vy = Math.sin(angle) * speed;
+      } else if (b.vx > 0 && collide(right)) {
+        b.x = right.x - b.r; // nudge outside
+        const rel = (b.y - (right.y + right.h/2)) / (right.h/2);
+        const angle = Math.PI - rel * (Math.PI/3);
+        const speed = clamp(Math.hypot(b.vx, b.vy) * 1.05, b.base, b.max);
+        b.vx = Math.cos(angle) * speed;
+        b.vy = Math.sin(angle) * speed;
+      }
+
+      // Scoring
+      if (b.x + b.r < 0) { // right scores
+        state.scores[1] += 1; resetPoint(1);
+      } else if (b.x - b.r > state.width) { // left scores
+        state.scores[0] += 1; resetPoint(0);
+      }
+
+      // End game (optional)
+      if (state.maxScore !== Infinity && (state.scores[0] >= state.maxScore || state.scores[1] >= state.maxScore)) {
+        state.running = false;
+      }
+    }
+
+    // Draw
+    function draw() {
+      const { width:w, height:h } = state;
+      ctx.clearRect(0,0,w,h);
+
+      // Court glow
+      const grad = ctx.createRadialGradient(w/2, h/2, h*0.1, w/2, h/2, h*0.9);
+      grad.addColorStop(0, '#0e1631');
+      grad.addColorStop(1, '#0a0f22');
+      ctx.fillStyle = grad; ctx.fillRect(0,0,w,h);
+
+      // Net
+      ctx.fillStyle = '#3a4b8a';
+      for (let y = 10; y < h; y += state.net.seg) {
+        ctx.fillRect(w/2 - state.net.w/2, y, state.net.w, state.net.seg * 0.5);
+      }
+
+      // Scores
+      ctx.fillStyle = '#cfe0ff';
+      ctx.font = '48px ui-monospace, SFMono-Regular, Menlo, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(state.scores[0], w/2 - 80, 60);
+      ctx.fillText(state.scores[1], w/2 + 80, 60);
+
+      // Paddles
+      ctx.fillStyle = '#7aa2ff';
+      for (const pad of state.p) ctx.fillRect(pad.x, pad.y, pad.w, pad.h);
+
+      // Ball
+      ctx.beginPath();
+      ctx.arc(state.b.x, state.b.y, state.b.r, 0, Math.PI * 2);
+      ctx.fillStyle = '#e7eefc';
+      ctx.fill();
+
+      // HUD
+      if (!state.running) {
+        ctx.fillStyle = '#9bb0df';
+        ctx.font = '20px system-ui, sans-serif';
+        ctx.fillText('Press Space to start/pause', w/2, h - 24);
+      }
+    }
+
+    // Main loop
+    function loop() {
+      if (state.running) update();
+      draw();
+      requestAnimationFrame(loop);
+    }
+    loop();
+
+    // Make paddles start centered
+    state.p[0].y = state.p[1].y = state.height/2 - state.p[0].h/2;
+    draw();
+  })();
+  </script>
+</body>
+</html>
