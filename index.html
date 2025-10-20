@@ -10,6 +10,7 @@
 8️⃣ Under Branch, select main and folder / (root) → Save.
 9️⃣ Wait ~30 seconds, then refresh.
 🔗 Your site will be live at https://<your-username>.github.io/ping-pong-game/
+🔍 Tip: add ?tests=1 to the URL to see self‑test results overlay (e.g., .../index.html?tests=1)
 10️⃣ Open the link and play!
 -->
 
@@ -18,7 +19,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>HTML Ping Pong</title>
+  <title>HTML Ping Pong — 3D Look (Fixed)</title>
   <style>
     :root { --bg:#0b1020; --fg:#e7eefc; --accent:#7aa2ff; --muted:#8aa0c9; }
     * { box-sizing: border-box; }
@@ -32,13 +33,16 @@
     button:active { transform: translateY(1px); }
     .hint { color: var(--muted); font-size: 12px; }
     canvas { width: 100%; height: auto; background: linear-gradient(180deg, #0f1733 0%, #0a0f22 100%); border: 1px solid #263163; border-radius: 16px; display:block; }
+    /* Self-test badge (optional) */
+    #test-badge { position: fixed; right: 12px; bottom: 12px; padding: 8px 10px; background: #0c4228; color:#d4ffe1; border: 1px solid #1f6e45; border-radius: 12px; font-size: 12px; box-shadow: 0 6px 20px rgba(0,0,0,0.35); display:none; white-space:pre; }
+    #test-badge.fail { background:#5d1c1c; border-color:#a33; color:#ffe2e2; }
   </style>
 </head>
 <body>
   <div class="wrap">
     <div class="panel">
       <header>
-        <h1>HTML Ping Pong</h1>
+        <h1>HTML Ping Pong — 3D Look</h1>
         <div class="controls">
           <button id="startBtn">Start / Pause (Space)</button>
           <button id="resetBtn" title="Reset scores">Reset</button>
@@ -48,31 +52,35 @@
       <canvas id="game" width="900" height="540" aria-label="Ping Pong"></canvas>
     </div>
   </div>
+  <div id="test-badge"></div>
 
   <script>
   (() => {
     const canvas = document.getElementById('game');
     const ctx = canvas.getContext('2d');
 
+    // --------------------------------------------------
     // Game state
+    // --------------------------------------------------
     const state = {
       running: false,
       width: canvas.width,
       height: canvas.height,
       net: { w: 4, seg: 18 },
       scores: [0, 0],
-      maxScore: Infinity, // play forever; set to 11 for game point
-      // Paddles
+      maxScore: Infinity, // set to 11 for game point
+      // Paddles (positions stay 2D for gameplay)
       p: [
-        { x: 30,  y: 0, w: 12, h: 90, spd: 7, dy: 0 }, // left
-        { x: 858, y: 0, w: 12, h: 90, spd: 7, dy: 0 }, // right
+        { x: 30,  y: 0, w: 12, h: 100, spd: 7, dy: 0, side: 'left' },
+        { x: 858, y: 0, w: 12, h: 100, spd: 7, dy: 0, side: 'right' },
       ],
-      // Ball
-      b: { x: 450, y: 270, r: 8, vx: 6, vy: 0, base: 6, max: 13 }
+      // Ball with faux depth (z)
+      b: { x: 450, y: 270, r: 8, vx: 6, vy: 0, base: 6, max: 13, z: 0.4, vz: 0.03 }
     };
 
-    // Helpers
-    const randSign = () => (Math.random() < 0.5 ? -1 : 1);
+    // --------------------------------------------------
+    // Helpers & resets
+    // --------------------------------------------------
     const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
     function resetBall(servingToRight = Math.random() > 0.5) {
@@ -80,6 +88,7 @@
       state.b.y = state.height/2;
       state.b.vx = (servingToRight ? 1 : -1) * state.b.base;
       state.b.vy = (Math.random()*2 - 1) * (state.b.base * 0.6);
+      state.b.z = 0.4; state.b.vz = 0.03;
     }
 
     function resetPoint(lastScorer = 0) {
@@ -95,7 +104,9 @@
 
     resetGame();
 
-    // Input
+    // --------------------------------------------------
+    // Input (keyboard + pointer)
+    // --------------------------------------------------
     const keys = new Set();
     window.addEventListener('keydown', (e) => {
       if (e.code === 'Space') { toggleRun(); e.preventDefault(); return; }
@@ -103,12 +114,10 @@
     });
     window.addEventListener('keyup', (e) => keys.delete(e.code));
 
-    // Touch / mouse drag
     let dragging = false;
     function handlePointer(e) {
       const rect = canvas.getBoundingClientRect();
       const y = (e.touches ? e.touches[0].clientY : e.clientY) - rect.top;
-      // decide side by x
       const x = (e.touches ? e.touches[0].clientX : e.clientX) - rect.left;
       const leftSide = x < rect.width/2;
       const idx = leftSide ? 0 : 1;
@@ -122,18 +131,17 @@
     canvas.addEventListener('touchmove', e => { if (dragging) handlePointer(e); }, {passive:true});
     window.addEventListener('touchend', () => dragging = false);
 
-    // UI buttons
     document.getElementById('startBtn').onclick = () => toggleRun();
     document.getElementById('resetBtn').onclick = () => { resetGame(); draw(); };
 
     function toggleRun() { state.running = !state.running; }
 
-    // Update
+    // --------------------------------------------------
+    // Update (single, authoritative implementation)
+    // --------------------------------------------------
     function update() {
       // Paddle input (keyboard)
-      // Left: W/S
       state.p[0].dy = (keys.has('KeyW') ? -1 : 0) + (keys.has('KeyS') ? 1 : 0);
-      // Right: ArrowUp/ArrowDown
       state.p[1].dy = (keys.has('ArrowUp') ? -1 : 0) + (keys.has('ArrowDown') ? 1 : 0);
 
       for (const pad of state.p) {
@@ -145,13 +153,17 @@
       b.x += b.vx;
       b.y += b.vy;
 
+      // Faux 3D depth oscillation
+      b.z += b.vz;
+      if (b.z > 1) { b.z = 1; b.vz *= -1; }
+      if (b.z < 0) { b.z = 0; b.vz *= -1; }
+
       // Top/bottom walls
       if (b.y - b.r < 0) { b.y = b.r; b.vy *= -1; }
       if (b.y + b.r > state.height) { b.y = state.height - b.r; b.vy *= -1; }
 
       // Paddle collisions
       const left = state.p[0], right = state.p[1];
-      // Helper to test AABB vs circle simple approx
       function collide(pad) {
         const inX = b.x - b.r < pad.x + pad.w && b.x + b.r > pad.x;
         const inY = b.y + b.r > pad.y && b.y - b.r < pad.y + pad.h;
@@ -164,6 +176,7 @@
         const speed = clamp(Math.hypot(b.vx, b.vy) * 1.05, b.base, b.max);
         b.vx = Math.cos(angle) * speed;
         b.vy = Math.sin(angle) * speed;
+        b.vz += (Math.random()*0.02 + 0.02) * (Math.random()<0.5?-1:1);
       } else if (b.vx > 0 && collide(right)) {
         b.x = right.x - b.r; // nudge outside
         const rel = (b.y - (right.y + right.h/2)) / (right.h/2);
@@ -171,6 +184,7 @@
         const speed = clamp(Math.hypot(b.vx, b.vy) * 1.05, b.base, b.max);
         b.vx = Math.cos(angle) * speed;
         b.vy = Math.sin(angle) * speed;
+        b.vz += (Math.random()*0.02 + 0.02) * (Math.random()<0.5?-1:1);
       }
 
       // Scoring
@@ -186,49 +200,142 @@
       }
     }
 
-    // Draw
+    // --------------------------------------------------
+    // Draw (single, authoritative implementation)
+    // --------------------------------------------------
     function draw() {
       const { width:w, height:h } = state;
       ctx.clearRect(0,0,w,h);
 
-      // Court glow
-      const grad = ctx.createRadialGradient(w/2, h/2, h*0.1, w/2, h/2, h*0.9);
-      grad.addColorStop(0, '#0e1631');
-      grad.addColorStop(1, '#0a0f22');
-      ctx.fillStyle = grad; ctx.fillRect(0,0,w,h);
+      // 3D Court (trapezoid)
+      const topY = h * 0.18, botY = h * 0.88;
+      const topInset = w * 0.12, botInset = w * 0.04;
+      const leftTop = topInset, rightTop = w - topInset;
+      const leftBot = botInset, rightBot = w - botInset;
 
-      // Net
-      ctx.fillStyle = '#3a4b8a';
-      for (let y = 10; y < h; y += state.net.seg) {
-        ctx.fillRect(w/2 - state.net.w/2, y, state.net.w, state.net.seg * 0.5);
-      }
+      // Table surface
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(leftTop, topY);
+      ctx.lineTo(rightTop, topY);
+      ctx.lineTo(rightBot, botY);
+      ctx.lineTo(leftBot, botY);
+      ctx.closePath();
+      const tableGrad = ctx.createLinearGradient(0, topY, 0, botY);
+      tableGrad.addColorStop(0, '#0c2f2f');
+      tableGrad.addColorStop(1, '#074040');
+      ctx.fillStyle = tableGrad;
+      ctx.fill();
+      ctx.clip();
+
+      // Center line (net projection)
+      ctx.setLineDash([10, 10]);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#cfe0ff55';
+      const midTopX = (leftTop + rightTop)/2;
+      const midBotX = (leftBot + rightBot)/2;
+      ctx.beginPath();
+      ctx.moveTo(midTopX, topY);
+      ctx.lineTo(midBotX, botY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+
+      // Table edge glow
+      ctx.strokeStyle = '#2c7b7b';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(leftTop, topY); ctx.lineTo(rightTop, topY);
+      ctx.lineTo(rightBot, botY); ctx.lineTo(leftBot, botY); ctx.closePath();
+      ctx.stroke();
 
       // Scores
       ctx.fillStyle = '#cfe0ff';
       ctx.font = '48px ui-monospace, SFMono-Regular, Menlo, monospace';
       ctx.textAlign = 'center';
-      ctx.fillText(state.scores[0], w/2 - 80, 60);
-      ctx.fillText(state.scores[1], w/2 + 80, 60);
+      ctx.fillText(state.scores[0], w/2 - 80, topY - 20);
+      ctx.fillText(state.scores[1], w/2 + 80, topY - 20);
 
-      // Paddles
-      ctx.fillStyle = '#7aa2ff';
-      for (const pad of state.p) ctx.fillRect(pad.x, pad.y, pad.w, pad.h);
+      // Helpers to map game coords into table area
+      function mapToTable(x, y) {
+        const t = y / h; // y fraction along table top->bottom
+        const L = leftTop + (leftBot - leftTop) * t;
+        const R = rightTop + (rightBot - rightTop) * t;
+        const X = L + (R - L) * (x / w);
+        const Y = topY + (botY - topY) * t;
+        return { x: X, y: Y };
+      }
 
-      // Ball
+      // Draw paddles as real table-tennis paddles
+      function drawPaddle(pad) {
+        const cx = pad.x + pad.w/2;
+        const cy = clamp(pad.y + pad.h/2, 0, h);
+        const pt = mapToTable(cx, cy);
+
+        const depth = cy / h; // 0 top, 1 bottom
+        const scale = 1 + depth * 0.2;
+
+        // Handle
+        const handleLen = 48 * scale;
+        const handleWidth = 14 * scale;
+        ctx.save();
+        ctx.translate(pt.x, pt.y);
+        const tilt = pad.side === 'left' ? -0.25 : 0.25; // radians
+        ctx.rotate(tilt);
+        const handleGrad = ctx.createLinearGradient(0, 0, 0, handleLen);
+        handleGrad.addColorStop(0, '#8b6a3a');
+        handleGrad.addColorStop(1, '#5e4425');
+        ctx.fillStyle = handleGrad;
+        ctx.fillRect(-handleWidth/2, 10, handleWidth, handleLen);
+
+        // Head (rubber)
+        const headR = 32 * scale;
+        const radial = ctx.createRadialGradient(-headR*0.3, -headR*0.3, headR*0.2, 0, 0, headR);
+        const rubber = pad.side === 'left' ? ['#ff4b4b', '#b22222'] : ['#1a1a1a', '#000000'];
+        radial.addColorStop(0, rubber[0]);
+        radial.addColorStop(1, rubber[1]);
+        ctx.beginPath();
+        ctx.arc(0, 0, headR, 0, Math.PI * 2);
+        ctx.fillStyle = radial;
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff22';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      drawPaddle(state.p[0]);
+      drawPaddle(state.p[1]);
+
+      // Ball with depth, highlight and shadow
+      const b = state.b;
+      const bPos = mapToTable(b.x, b.y);
+
+      const shadowOffset = 18 * (b.z + 0.2);
       ctx.beginPath();
-      ctx.arc(state.b.x, state.b.y, state.b.r, 0, Math.PI * 2);
-      ctx.fillStyle = '#e7eefc';
+      ctx.ellipse(bPos.x + shadowOffset*0.6, bPos.y + shadowOffset, 10*(1+b.z*0.3), 6*(1+b.z*0.3), 0, 0, Math.PI*2);
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
       ctx.fill();
 
-      // HUD
+      const ballR = b.r * (1 + b.z * 0.4);
+      const g = ctx.createRadialGradient(bPos.x - ballR*0.4, bPos.y - ballR*0.4, ballR*0.2, bPos.x, bPos.y, ballR);
+      g.addColorStop(0, '#fffdf8');
+      g.addColorStop(1, '#e0e3ef');
+      ctx.beginPath();
+      ctx.arc(bPos.x, bPos.y, ballR, 0, Math.PI*2);
+      ctx.fillStyle = g;
+      ctx.fill();
+
       if (!state.running) {
         ctx.fillStyle = '#9bb0df';
         ctx.font = '20px system-ui, sans-serif';
-        ctx.fillText('Press Space to start/pause', w/2, h - 24);
+        ctx.fillText('Press Space to start/pause', w/2, botY + 28);
       }
     }
 
+    // --------------------------------------------------
     // Main loop
+    // --------------------------------------------------
     function loop() {
       if (state.running) update();
       draw();
@@ -239,6 +346,63 @@
     // Make paddles start centered
     state.p[0].y = state.p[1].y = state.height/2 - state.p[0].h/2;
     draw();
+
+    // --------------------------------------------------
+    // Lightweight self-tests (run automatically). Add ?tests=1 to URL to show overlay.
+    // --------------------------------------------------
+    function runSelfTests() {
+      const results = [];
+      const pass = (name) => results.push({ name, ok: true });
+      const fail = (name, err) => results.push({ name, ok: false, err: String(err) });
+
+      try {
+        if (typeof update !== 'function') throw new Error('update() missing');
+        if (typeof draw !== 'function') throw new Error('draw() missing');
+        pass('functions-present');
+      } catch (e) { fail('functions-present', e); }
+
+      // Tick update a few times
+      try {
+        const prev = { x: state.b.x, y: state.b.y };
+        update(); update(); update();
+        if (!Number.isFinite(state.b.x) || !Number.isFinite(state.b.y)) throw new Error('ball position invalid');
+        if (state.b.x === prev.x && state.b.y === prev.y) throw new Error('ball did not move');
+        pass('ball-moves');
+      } catch (e) { fail('ball-moves', e); }
+
+      // Scoring behavior
+      try {
+        const s0 = state.scores[0], s1 = state.scores[1];
+        // Force a right score
+        state.b.x = -999; state.b.r = 8; update();
+        if (state.scores[1] !== s1 + 1) throw new Error('right score not incremented');
+        // Force a left score
+        const s0b = state.scores[0];
+        state.b.x = state.width + 999; update();
+        if (state.scores[0] !== s0b + 1) throw new Error('left score not incremented');
+        pass('scoring-increments');
+      } catch (e) { fail('scoring-increments', e); }
+
+      // Rendering smoke test
+      try {
+        draw();
+        pass('draw-runs');
+      } catch (e) { fail('draw-runs', e); }
+
+      return results;
+    }
+
+    const results = runSelfTests();
+    console.log('[PingPong self-tests]', results);
+    const showOverlay = window.location.search.includes('tests=1');
+    if (showOverlay) {
+      const badge = document.getElementById('test-badge');
+      const fails = results.filter(r => !r.ok);
+      const summary = results.map(r => `${r.ok ? '✅' : '❌'} ${r.name}${r.ok ? '' : ' — ' + r.err}`).join('\n');
+      badge.textContent = fails.length ? `Tests: ${results.length - fails.length}/${results.length} passed\n` + summary : `All ${results.length}/${results.length} tests passed\n` + summary;
+      badge.style.display = 'block';
+      if (fails.length) badge.classList.add('fail');
+    }
   })();
   </script>
 </body>
